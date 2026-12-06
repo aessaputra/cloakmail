@@ -1,6 +1,5 @@
 import { betterAuth } from 'better-auth'
 import { sso } from '@better-auth/sso'
-import { username } from 'better-auth/plugins'
 import { Pool } from 'pg'
 import { attachDatabasePool } from '@vercel/functions'
 
@@ -34,8 +33,8 @@ export const auth = betterAuth({
     disableSessionRefresh: true,
   },
   rateLimit: { enabled: true },
+  disabledPaths: ['/sso/register', '/sso/update-provider', '/sso/delete-provider'],
   plugins: [
-    username({ displayUsername: false, immutableUsername: true }),
     sso({
       disableImplicitSignUp: true,
       providersLimit: 1,

@@ -10,7 +10,8 @@ if (!process.env.APPLY_AUTH_MIGRATIONS) {
 try {
   const { runMigrations } = await getMigrations(auth.options)
   await runMigrations()
-  console.info('Better Auth migrations applied.')
+  await pool.query('CREATE TABLE IF NOT EXISTS app_settings (key text PRIMARY KEY, value jsonb NOT NULL, updated_at timestamptz NOT NULL DEFAULT now())')
+  console.info('Better Auth and app settings migrations applied.')
 } finally {
   await pool.end()
 }

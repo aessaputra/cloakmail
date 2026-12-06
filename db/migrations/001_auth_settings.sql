@@ -6,8 +6,7 @@ CREATE TABLE IF NOT EXISTS "user" (
   "emailVerified" boolean NOT NULL DEFAULT false,
   "image" text,
   "createdAt" timestamptz NOT NULL,
-  "updatedAt" timestamptz NOT NULL,
-  "username" text UNIQUE
+  "updatedAt" timestamptz NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS "session" (
