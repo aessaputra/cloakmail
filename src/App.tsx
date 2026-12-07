@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import {
   ActionIcon, Alert, Anchor, AppShell, Button, Burger, Card, Center, Container, Divider, Group,
   Loader, PasswordInput, Stack, Text, TextInput, Title, Tooltip,
@@ -9,7 +9,10 @@ import { authClient } from './auth-client'
 import { call, isAddySettingsResponse, isOidcSettingsResponse, isOidcStatusResponse } from './api'
 
 type Page = 'home' | 'settings'
-type Settings = { addy: boolean; oidc: boolean; issuer: string; clientId: string; callbackUrl: string }
+type FieldErrors = {
+  currentPassword?: string; newPassword?: string; confirmPassword?: string
+  addyKey?: string; issuer?: string; clientId?: string; clientSecret?: string
+}
 
 function Login() {
   const [password, setPassword] = useState('')
@@ -82,85 +85,230 @@ function Login() {
   )
 }
 
-function SettingsPage() {
-  const [settings, setSettings] = useState<Settings>({ addy: false, oidc: false, issuer: '', clientId: '', callbackUrl: '' })
-  const [addyKey, setAddyKey] = useState('')
-  const [oidcSecret, setOidcSecret] = useState('')
+function useUnsavedChanges(dirty: boolean) {
+  useEffect(() => {
+    if (!dirty) return
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault() }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [dirty])
+}
+
+function PasswordCard() {
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
-  const [loading, setLoading] = useState(true)
-  useEffect(() => {
-    const load = async () => {
-      const [addy, oidc] = await Promise.allSettled([call('/api/settings/addy'), call('/api/settings/oidc')])
-      const addyValid = addy.status === 'fulfilled' && isAddySettingsResponse(addy.value)
-      const oidcValid = oidc.status === 'fulfilled' && isOidcSettingsResponse(oidc.value)
-      if (addyValid) setSettings((current) => ({ ...current, addy: addy.value.configured }))
-      if (oidcValid) setSettings((current) => ({ ...current, oidc: oidc.value.configured, issuer: oidc.value.issuer, clientId: oidc.value.clientId ?? '', callbackUrl: oidc.value.callbackUrl ?? '' }))
-      const failed = [addy, oidc].find((result) => result.status === 'rejected')
-      if (failed?.status === 'rejected') setError(failed.reason instanceof Error ? failed.reason.message : 'Settings could not be loaded')
-      else if (!addyValid || !oidcValid) setError('Settings response was invalid')
-      setLoading(false)
-    }
-    void load()
-  }, [])
+  const currentPasswordRef = useRef<HTMLInputElement>(null)
+  const newPasswordRef = useRef<HTMLInputElement>(null)
+  const confirmPasswordRef = useRef<HTMLInputElement>(null)
+  useUnsavedChanges(Boolean(currentPassword || newPassword || confirmPassword))
 
-  const run = async (task: () => Promise<void>) => {
-    setError(''); setNotice(''); setBusy(true)
-    try { await task() } catch (e) { setError(e instanceof Error ? e.message : 'Request failed') }
-    finally { setBusy(false) }
+  const submit = (event: FormEvent) => {
+    event.preventDefault()
+    const issues: FieldErrors = {}
+    if (!currentPassword) issues.currentPassword = 'Enter your current password.'
+    if (newPassword.length < 12) issues.newPassword = 'Use at least 12 characters.'
+    if (newPassword !== confirmPassword) issues.confirmPassword = 'Passwords do not match.'
+    setError(''); setNotice(''); setFieldErrors(issues)
+    if (issues.currentPassword || issues.newPassword || issues.confirmPassword) {
+      const first = issues.currentPassword ? currentPasswordRef : issues.newPassword ? newPasswordRef : confirmPasswordRef
+      first.current?.focus()
+      return
+    }
+    setBusy(true)
+    void (async () => {
+      try {
+        const result = await authClient.changePassword({ currentPassword, newPassword, revokeOtherSessions: true })
+        if (result.error) {
+          setFieldErrors({ currentPassword: 'Current password is incorrect.' })
+          currentPasswordRef.current?.focus()
+          return
+        }
+        setCurrentPassword(''); setNewPassword(''); setConfirmPassword('')
+        setNotice('Password updated; other sessions were revoked.')
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Request failed')
+      } finally {
+        setBusy(false)
+      }
+    })()
   }
 
-  if (loading) return <Center mih={200}><Loader size="sm" aria-label="Loading settings…" /></Center>
+  return (
+    <Card withBorder radius="lg" padding="lg">
+      <form onSubmit={submit} noValidate>
+        <Stack>
+          <div><Title order={2}>Admin Password</Title><Text size="sm" c="dimmed">Choose a password with at least 12 characters.</Text></div>
+          {error && <Alert color="red" role="alert">{error}</Alert>}
+          {notice && <Alert color="green" role="status">{notice}</Alert>}
+          <PasswordInput label="Current password" name="currentPassword" autoComplete="current-password" required ref={currentPasswordRef} error={fieldErrors.currentPassword} value={currentPassword} onChange={(e) => setCurrentPassword(e.currentTarget.value)} />
+          <PasswordInput label="New password" name="newPassword" autoComplete="new-password" required ref={newPasswordRef} error={fieldErrors.newPassword} value={newPassword} onChange={(e) => setNewPassword(e.currentTarget.value)} />
+          <PasswordInput label="Confirm new password" name="confirmPassword" autoComplete="new-password" required ref={confirmPasswordRef} error={fieldErrors.confirmPassword} value={confirmPassword} onChange={(e) => setConfirmPassword(e.currentTarget.value)} />
+          <Button type="submit" loading={busy} disabled={busy}>Update Password</Button>
+        </Stack>
+      </form>
+    </Card>
+  )
+}
 
+function AddyCard() {
+  const [configured, setConfigured] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [addyKey, setAddyKey] = useState('')
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [busy, setBusy] = useState<'save' | 'test' | 'remove' | null>(null)
+  const addyKeyRef = useRef<HTMLInputElement>(null)
+  useUnsavedChanges(Boolean(addyKey))
+
+  useEffect(() => {
+    const controller = new AbortController()
+    void call('/api/settings/addy', { signal: controller.signal })
+      .then((value) => { if (isAddySettingsResponse(value)) setConfigured(value.configured); else setError('Settings response was invalid') })
+      .catch((e) => { if (!controller.signal.aborted) setError(e instanceof Error ? e.message : 'Settings could not be loaded') })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false) })
+    return () => controller.abort()
+  }, [])
+
+  const run = async (action: 'save' | 'test' | 'remove', task: () => Promise<void>) => {
+    setError(''); setNotice(''); setBusy(action)
+    try { await task() } catch (e) { setError(e instanceof Error ? e.message : 'Request failed') }
+    finally { setBusy(null) }
+  }
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault()
+    if (!addyKey.trim()) {
+      setFieldErrors({ addyKey: 'Enter an API key.' })
+      addyKeyRef.current?.focus()
+      return
+    }
+    setFieldErrors({})
+    void run('save', async () => {
+      await call('/api/settings/addy', { method: 'PUT', body: JSON.stringify({ apiKey: addyKey }) })
+      setAddyKey(''); setConfigured(true); setNotice('Addy.io API key saved.')
+    })
+  }
+
+  if (loading) return <Card withBorder radius="lg" padding="lg"><Center mih={120}><Loader size="sm" aria-label="Loading Addy.io settings…" /></Center></Card>
+
+  return (
+    <Card withBorder radius="lg" padding="lg">
+      <form onSubmit={submit} noValidate>
+        <Stack>
+          <div><Title order={2}>Addy.io API Key</Title><Text size="sm" c="dimmed">Key is validated before saving and never returned to the browser.</Text></div>
+          {error && <Alert color="red" role="alert">{error}</Alert>}
+          {notice && <Alert color="green" role="status">{notice}</Alert>}
+          <Text size="sm">Status: {configured ? 'Configured' : 'Not configured'}</Text>
+          <PasswordInput label="API key" name="apiKey" autoComplete="off" spellCheck={false} required ref={addyKeyRef} error={fieldErrors.addyKey} value={addyKey} onChange={(e) => setAddyKey(e.currentTarget.value)} placeholder={configured ? 'Enter a new key to replace it…' : 'Paste API key…'} />
+          <Group>
+            <Button type="submit" loading={busy === 'save'} disabled={busy !== null}>Validate and Save</Button>
+            {configured && <Button type="button" variant="default" loading={busy === 'test'} disabled={busy !== null} onClick={() => void run('test', async () => { await call('/api/settings/addy/test', { method: 'POST' }); setNotice('Saved Addy.io API key is valid.') })}>Test Saved Key</Button>}
+            {configured && <Button type="button" color="red" variant="light" loading={busy === 'remove'} disabled={busy !== null} onClick={() => { if (window.confirm('Remove the saved Addy.io API key? Aliases will stop working until a new key is saved.')) void run('remove', async () => { await call('/api/settings/addy', { method: 'DELETE' }); setConfigured(false); setNotice('Addy.io API key removed.') }) }}>Remove API Key</Button>}
+          </Group>
+        </Stack>
+      </form>
+    </Card>
+  )
+}
+
+function OidcCard() {
+  const [configured, setConfigured] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [issuer, setIssuer] = useState('')
+  const [clientId, setClientId] = useState('')
+  const [callbackUrl, setCallbackUrl] = useState('')
+  const [baseline, setBaseline] = useState({ issuer: '', clientId: '' })
+  const [oidcSecret, setOidcSecret] = useState('')
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [busy, setBusy] = useState(false)
+  const issuerRef = useRef<HTMLInputElement>(null)
+  const clientIdRef = useRef<HTMLInputElement>(null)
+  const clientSecretRef = useRef<HTMLInputElement>(null)
+  useUnsavedChanges(Boolean(oidcSecret) || issuer !== baseline.issuer || clientId !== baseline.clientId)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    void call('/api/settings/oidc', { signal: controller.signal })
+      .then((value) => {
+        if (!isOidcSettingsResponse(value)) { setError('Settings response was invalid'); return }
+        setConfigured(value.configured)
+        setIssuer(value.issuer)
+        setClientId(value.clientId ?? '')
+        setCallbackUrl(value.callbackUrl ?? '')
+        setBaseline({ issuer: value.issuer, clientId: value.clientId ?? '' })
+      })
+      .catch((e) => { if (!controller.signal.aborted) setError(e instanceof Error ? e.message : 'Settings could not be loaded') })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false) })
+    return () => controller.abort()
+  }, [])
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault()
+    const issues: FieldErrors = {}
+    if (!issuer.trim()) issues.issuer = 'Enter the issuer URL.'
+    else {
+      try { if (new URL(issuer).protocol !== 'https:') issues.issuer = 'Issuer must use HTTPS.' }
+      catch { issues.issuer = 'Enter a valid URL.' }
+    }
+    if (!clientId.trim()) issues.clientId = 'Enter the client ID.'
+    if (!oidcSecret.trim()) issues.clientSecret = 'Enter the client secret.'
+    setError(''); setNotice(''); setFieldErrors(issues)
+    if (issues.issuer || issues.clientId || issues.clientSecret) {
+      const first = issues.issuer ? issuerRef : issues.clientId ? clientIdRef : clientSecretRef
+      first.current?.focus()
+      return
+    }
+    setBusy(true)
+    void (async () => {
+      try {
+        const result = await call('/api/settings/oidc', { method: 'PUT', body: JSON.stringify({ issuer, clientId, clientSecret: oidcSecret }) })
+        setOidcSecret(''); setConfigured(true); setCallbackUrl(result.callbackUrl)
+        setBaseline({ issuer, clientId })
+        setNotice('OIDC configuration saved.')
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Request failed')
+      } finally {
+        setBusy(false)
+      }
+    })()
+  }
+
+  if (loading) return <Card withBorder radius="lg" padding="lg"><Center mih={120}><Loader size="sm" aria-label="Loading OIDC settings…" /></Center></Card>
+
+  return (
+    <Card withBorder radius="lg" padding="lg">
+      <form onSubmit={submit} noValidate>
+        <Stack>
+          <div><Title order={2}>OIDC Provider</Title><Text size="sm" c="dimmed">Only the configured issuer and subject can sign in.</Text></div>
+          {error && <Alert color="red" role="alert">{error}</Alert>}
+          {notice && <Alert color="green" role="status">{notice}</Alert>}
+          <Text size="sm">Status: {configured ? 'Configured' : 'Not configured'}</Text>
+          <TextInput label="Issuer URL" name="issuer" type="url" inputMode="url" autoComplete="off" spellCheck={false} required ref={issuerRef} error={fieldErrors.issuer} placeholder="https://id.example.com…" value={issuer} onChange={(e) => setIssuer(e.currentTarget.value)} />
+          <TextInput label="Client ID" name="clientId" autoComplete="off" spellCheck={false} required ref={clientIdRef} error={fieldErrors.clientId} value={clientId} onChange={(e) => setClientId(e.currentTarget.value)} />
+          <PasswordInput label="Client secret" name="clientSecret" autoComplete="off" spellCheck={false} required ref={clientSecretRef} error={fieldErrors.clientSecret} value={oidcSecret} onChange={(e) => setOidcSecret(e.currentTarget.value)} />
+          <Button type="submit" loading={busy} disabled={busy}>Save OIDC Configuration</Button>
+          {configured && <Text size="sm" style={{ wordBreak: 'break-all' }}>Register this callback URL with your OIDC provider: <Anchor href={callbackUrl}>{callbackUrl}</Anchor></Text>}
+        </Stack>
+      </form>
+    </Card>
+  )
+}
+
+function SettingsPage() {
   return (
     <Stack maw={720} mx="auto" gap="lg">
       <div><Title order={1}>Settings</Title><Text c="dimmed" mt="xs">Manage your identity and connected services.</Text></div>
-      {error && <Alert color="red" role="alert">{error}</Alert>}
-      {notice && <Alert color="green" role="status">{notice}</Alert>}
-      <Card withBorder radius="lg" padding="lg">
-        <Stack>
-          <div><Title order={4}>Admin password</Title><Text size="sm" c="dimmed">Choose a password with at least 12 characters.</Text></div>
-          <PasswordInput label="Current password" name="currentPassword" autoComplete="current-password" value={currentPassword} onChange={(e) => setCurrentPassword(e.currentTarget.value)} />
-          <PasswordInput label="New password" name="newPassword" autoComplete="new-password" value={newPassword} onChange={(e) => setNewPassword(e.currentTarget.value)} />
-          <PasswordInput label="Confirm new password" name="confirmPassword" autoComplete="new-password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.currentTarget.value)} />
-          <Button loading={busy} disabled={busy} onClick={() => void run(async () => {
-            if (newPassword.length < 12 || newPassword !== confirmPassword) throw new Error('New passwords must match and contain at least 12 characters.')
-            const result = await authClient.changePassword({ currentPassword, newPassword, revokeOtherSessions: true })
-            if (result.error) throw new Error('Password change failed. Check your current password.')
-            setCurrentPassword(''); setNewPassword(''); setConfirmPassword(''); setNotice('Password updated; other sessions were revoked.')
-          })}>Update password</Button>
-        </Stack>
-      </Card>
-      <Card withBorder radius="lg" padding="lg">
-        <Stack>
-          <div><Title order={4}>Addy.io API key</Title><Text size="sm" c="dimmed">Key is validated before saving and never returned to the browser.</Text></div>
-          <Text size="sm">Status: {settings.addy ? 'Configured' : 'Not configured'}</Text>
-          <TextInput label="API key" name="apiKey" type="password" autoComplete="off" spellCheck={false} value={addyKey} onChange={(e) => setAddyKey(e.currentTarget.value)} placeholder={settings.addy ? 'Enter a new key to replace it…' : 'Paste API key…'} />
-          <Group>
-            <Button loading={busy} disabled={busy} onClick={() => void run(async () => { await call('/api/settings/addy', { method: 'PUT', body: JSON.stringify({ apiKey: addyKey }) }); setAddyKey(''); setSettings({ ...settings, addy: true }); setNotice('Addy.io API key saved.') })}>Validate and save</Button>
-            {settings.addy && <Button variant="default" loading={busy} disabled={busy} onClick={() => void run(async () => { await call('/api/settings/addy/test', { method: 'POST' }); setNotice('Saved Addy.io API key is valid.') })}>Test saved key</Button>}
-            {settings.addy && <Button color="red" variant="light" loading={busy} disabled={busy} onClick={() => void run(async () => { await call('/api/settings/addy', { method: 'DELETE' }); setSettings({ ...settings, addy: false }); setNotice('Addy.io API key removed.') })}>Remove API key</Button>}
-          </Group>
-        </Stack>
-      </Card>
-      <Card withBorder radius="lg" padding="lg">
-        <Stack>
-          <div><Title order={4}>OIDC provider</Title><Text size="sm" c="dimmed">Only the configured issuer and subject can sign in.</Text></div>
-          <Text size="sm">Status: {settings.oidc ? 'Configured' : 'Not configured'}</Text>
-          <TextInput label="Issuer URL" name="issuer" type="url" inputMode="url" spellCheck={false} placeholder="https://id.example.com" value={settings.issuer} onChange={(e) => setSettings({ ...settings, issuer: e.currentTarget.value })} />
-          <TextInput label="Client ID" name="clientId" spellCheck={false} value={settings.clientId} onChange={(e) => setSettings({ ...settings, clientId: e.currentTarget.value })} />
-          <PasswordInput label="Client secret" name="clientSecret" autoComplete="off" spellCheck={false} value={oidcSecret} onChange={(e) => setOidcSecret(e.currentTarget.value)} />
-          <Button loading={busy} disabled={busy} onClick={() => void run(async () => {
-            const result = await call('/api/settings/oidc', { method: 'PUT', body: JSON.stringify({ issuer: settings.issuer, clientId: settings.clientId, clientSecret: oidcSecret }) })
-            setOidcSecret(''); setSettings({ ...settings, oidc: true, callbackUrl: result.callbackUrl }); setNotice('OIDC configuration saved.')
-          })}>Save OIDC configuration</Button>
-          {settings.oidc && <Text size="sm" style={{ wordBreak: 'break-all' }}>Register this callback URL with your OIDC provider: <Anchor href={settings.callbackUrl}>{settings.callbackUrl}</Anchor></Text>}
-        </Stack>
-      </Card>
+      <PasswordCard />
+      <AddyCard />
+      <OidcCard />
     </Stack>
   )
 }
