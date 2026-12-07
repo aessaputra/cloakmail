@@ -17,14 +17,16 @@ export const requireAdmin: MiddlewareHandler = async (c, next) => {
   await next()
 }
 
-export const getAddySettings = async () => {
-  const result = await pool.query(
-    'SELECT value FROM app_settings WHERE key = $1',
-    ['addy_api_key'],
-  )
-  if (!result.rows[0]) return { configured: false }
+export const isAddyConfigured = async () => {
+  const result = await pool.query('SELECT 1 FROM app_settings WHERE key = $1', ['addy_api_key'])
+  return result.rowCount === 1
+}
+
+export const getAddyKey = async (): Promise<string | null> => {
+  const result = await pool.query('SELECT value FROM app_settings WHERE key = $1', ['addy_api_key'])
+  if (!result.rows[0]) return null
   const { ciphertext, iv, tag } = result.rows[0].value as { ciphertext: string; iv: string; tag: string }
-  return { configured: true, apiKey: decryptSetting(Buffer.from(ciphertext, 'base64'), Buffer.from(iv, 'base64'), Buffer.from(tag, 'base64'), encryptionKey()) }
+  return decryptSetting(Buffer.from(ciphertext, 'base64'), Buffer.from(iv, 'base64'), Buffer.from(tag, 'base64'), encryptionKey())
 }
 
 export const saveAddyKey = async (apiKey: string) => {

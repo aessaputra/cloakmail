@@ -3,7 +3,7 @@ import { auth, pool } from '../lib/auth.ts'
 import { signInAdmin } from '../lib/admin-login.ts'
 import { loginRoute } from '../lib/login-route.ts'
 import { requireSameOriginRequest } from '../lib/origin.ts'
-import { getAddySettings, removeAddyKey, requireAdmin, saveAddyKey, verifyAddyKey } from '../lib/settings.ts'
+import { getAddyKey, isAddyConfigured, removeAddyKey, requireAdmin, saveAddyKey, verifyAddyKey } from '../lib/settings.ts'
 import { getOidcSettings, saveOidcSettings, type SaveOidcInput } from '../lib/oidc-provider.ts'
 
 const app = new Hono()
@@ -30,8 +30,7 @@ app.use('/api/settings/*', async (c, next) => {
   await next()
 })
 app.get('/api/settings/addy', async (c) => {
-  const { configured } = await getAddySettings()
-  return c.json({ configured })
+  return c.json({ configured: await isAddyConfigured() })
 })
 app.put('/api/settings/addy', async (c) => {
   const body = await c.req.json<{ apiKey?: string }>().catch((): { apiKey?: string } => ({}))
@@ -46,7 +45,7 @@ app.delete('/api/settings/addy', async (c) => {
   return c.json({ configured: false })
 })
 app.post('/api/settings/addy/test', async (c) => {
-  const { apiKey } = await getAddySettings()
+  const apiKey = await getAddyKey()
   if (!apiKey) return c.json({ error: 'No Addy.io API key configured' }, 400)
   return c.json({ valid: await verifyAddyKey(apiKey) })
 })
