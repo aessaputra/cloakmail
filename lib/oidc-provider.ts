@@ -6,9 +6,10 @@ import { isPublicHostname, isValidOidcConfig } from './oidc.ts'
 
 const providerId = 'oidc-provider'
 const callbackPath = `/api/auth/sso/callback/${providerId}`
+const getCallbackUrl = (origin: string) => `${process.env.BETTER_AUTH_URL ?? origin}${callbackPath}`
 
 export type OidcSettings =
-  | { configured: false; issuer: string }
+  | { configured: false; issuer: string; callbackUrl: string }
   | { configured: true; issuer: string; clientId: string; callbackUrl: string }
 
 export type OidcSettingsResult = { ok: true; settings: OidcSettings } | { ok: false; error: string }
@@ -60,7 +61,7 @@ export const getOidcSettings = async (requestOrigin: string): Promise<OidcSettin
     [providerId],
   )
   const row = result.rows[0]
-  if (!row) return { ok: true, settings: { configured: false, issuer: '' } }
+  if (!row) return { ok: true, settings: { configured: false, issuer: '', callbackUrl: getCallbackUrl(requestOrigin) } }
   const config = parseStoredConfig(row.oidcConfig)
   if (!config) return { ok: false, error: 'Stored OIDC configuration is invalid' }
   return {
@@ -69,7 +70,7 @@ export const getOidcSettings = async (requestOrigin: string): Promise<OidcSettin
       configured: true,
       issuer: row.issuer,
       clientId: config.clientId,
-      callbackUrl: `${process.env.BETTER_AUTH_URL ?? requestOrigin}${callbackPath}`,
+      callbackUrl: getCallbackUrl(requestOrigin),
     },
   }
 }
@@ -161,5 +162,5 @@ export const saveOidcSettings = async (input: SaveOidcInput, request: Request): 
   } catch (error) {
     return { ok: false, error: error instanceof Error && error.message ? error.message : 'OIDC provider could not be saved' }
   }
-  return { ok: true, callbackUrl: `${new URL(request.url).origin}${callbackPath}` }
+  return { ok: true, callbackUrl: getCallbackUrl(new URL(request.url).origin) }
 }

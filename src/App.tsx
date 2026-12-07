@@ -1,25 +1,46 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from 'react'
 import {
-  Alert, Anchor, AppShell, Badge, Box, Burger, Button, Card, Center, Container, Divider, Group,
-  Loader, NavLink, PasswordInput, ScrollArea, SimpleGrid, Stack, Text, TextInput, ThemeIcon, Title,
+  ActionIcon, Alert, Anchor, AppShell, Badge, Box, Burger, Button, Card, Center, Code, Container, CopyButton,
+  Divider, Group, Loader, NavLink, PasswordInput, ScrollArea, SimpleGrid, Skeleton, Stack, Text, TextInput,
+  ThemeIcon, Title, Tooltip, VisuallyHidden,
 } from '@mantine/core'
 import { useDisclosure } from '@mantine/hooks'
-import { IconHome2, IconKey, IconLock, IconLogout, IconSettings, IconShieldLock } from '@tabler/icons-react'
+import { IconCheck, IconCopy, IconHome2, IconKey, IconLock, IconLogout, IconSettings, IconShieldLock } from '@tabler/icons-react'
 import { authClient } from './auth-client'
 import { call, isAddySettingsResponse, isOidcSettingsResponse, isOidcStatusResponse } from './api'
 
 type Page = 'home' | 'settings'
-const readPage = (): Page => (window.location.hash === '#settings' ? 'settings' : 'home')
+const readPage = (fallback: Page = 'home'): Page => {
+  const hash = window.location.hash
+  if (hash === '#settings') return 'settings'
+  if (hash === '#home' || hash === '') return 'home'
+  return fallback
+}
 type FieldErrors = {
   currentPassword?: string; newPassword?: string; confirmPassword?: string
   addyKey?: string; issuer?: string; clientId?: string; clientSecret?: string
+}
+const addyTitle = <><span translate="no">Addy.io</span>{' '}Key</>
+const loadSettingsError = 'Could not load settings. Reload the page.'
+const discardChangesPrompt = 'Discard unsaved changes?'
+
+function SkipLink() {
+  return (
+    <a href="#main-content" className="skip-link" onClick={(event) => {
+      const main = document.getElementById('main-content')
+      if (!main) return
+      event.preventDefault()
+      main.focus()
+    }}>Skip to main content</a>
+  )
 }
 
 function Login() {
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
+  const [pending, setPending] = useState<'password' | 'oidc' | null>(null)
   const [oidcStatus, setOidcStatus] = useState<'loading' | 'enabled' | 'disabled' | 'error'>('loading')
+  const passwordRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     let active = true
@@ -34,68 +55,86 @@ function Login() {
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     setError('')
-    setBusy(true)
+    setPending('password')
     try {
       await call('/api/login', { method: 'POST', body: JSON.stringify({ password }) })
       window.location.assign('/')
     } catch {
-      setError('Sign-in failed.')
+      setError('Sign-in failed. Check your password and try again.')
+      passwordRef.current?.focus()
     } finally {
-      setBusy(false)
+      setPending(null)
     }
   }
 
   const oidc = async () => {
-    setBusy(true)
+    setPending('oidc')
     setError('')
     try {
       const result = await authClient.signIn.sso({ providerId: 'oidc-provider', callbackURL: '/' })
       if (result.error || !result.data?.url) {
-        setError('OIDC sign-in failed.')
+        setError('OIDC sign-in failed. Try again or use your password.')
         return
       }
       window.location.assign(result.data.url)
     } catch {
-      setError('OIDC sign-in failed.')
+      setError('OIDC sign-in failed. Try again or use your password.')
     } finally {
-      setBusy(false)
+      setPending(null)
     }
   }
 
   return (
-    <Container size={440} my="15vh">
-      <Stack gap="lg">
-        <div><Text c="blue" fw={700} size="sm">CLOAKMAIL</Text><Title order={1} mt="xs">Sign in</Title><Text c="dimmed" mt="xs">Admin access only.</Text></div>
-        <Card withBorder radius="lg" padding="xl">
-          <form onSubmit={submit}>
-            <Stack>
-              {error && <Alert color="red" role="alert">{error}</Alert>}
-              {oidcStatus === 'error' && <Alert color="red" role="alert">OIDC unavailable.</Alert>}
-              <PasswordInput label="Admin password" name="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.currentTarget.value)} required />
-              <Button type="submit" loading={busy} fullWidth mt="xs">Sign in with password</Button>
-              {oidcStatus === 'enabled' && <>
-                <Divider label="or" labelPosition="center" />
-                <Button variant="light" onClick={oidc} loading={busy} fullWidth>Continue with OIDC</Button>
-              </>}
-            </Stack>
-          </form>
-        </Card>
-      </Stack>
-    </Container>
+    <>
+      <SkipLink />
+      <main id="main-content" tabIndex={-1}>
+        <Container size={440} my="15vh">
+          <Stack gap="lg">
+            <div><Text c="blue" fw={700} size="sm" translate="no">CLOAKMAIL</Text><Title order={1} mt="xs">Sign In</Title><Text c="dimmed" mt="xs">Admin access only.</Text></div>
+            <Card withBorder radius="lg" padding="xl">
+              <form onSubmit={submit}>
+                <Stack>
+                  {error && <Alert color="red" role="alert">{error}</Alert>}
+                  {oidcStatus === 'error' && <Alert color="red" role="alert">OIDC unavailable. Use your password or try again later.</Alert>}
+                  <PasswordInput label="Admin password" name="password" autoComplete="current-password" ref={passwordRef} value={password} onChange={(e) => setPassword(e.currentTarget.value)} required />
+                  <Button type="submit" loading={pending === 'password'} disabled={pending === 'oidc'} fullWidth mt="xs">Sign In with Password</Button>
+                  {oidcStatus === 'enabled' && <>
+                    <Divider label="or" labelPosition="center" />
+                    <Button type="button" variant="light" onClick={oidc} loading={pending === 'oidc'} disabled={pending === 'password'} fullWidth>Continue with OIDC</Button>
+                  </>}
+                </Stack>
+              </form>
+            </Card>
+          </Stack>
+        </Container>
+      </main>
+    </>
   )
 }
 
+const dirtyForms = new Set<symbol>()
+const hasUnsavedChanges = () => dirtyForms.size > 0
+
 function useUnsavedChanges(dirty: boolean) {
+  const id = useRef(Symbol())
   useEffect(() => {
-    if (!dirty) return
+    const currentId = id.current
+    if (!dirty) {
+      dirtyForms.delete(currentId)
+      return
+    }
+    dirtyForms.add(currentId)
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = '' }
     window.addEventListener('beforeunload', warn)
-    return () => window.removeEventListener('beforeunload', warn)
+    return () => {
+      dirtyForms.delete(currentId)
+      window.removeEventListener('beforeunload', warn)
+    }
   }, [dirty])
 }
 
 function SettingsCard({ icon, color, title, description, badge, children }: {
-  icon: ReactNode; color: string; title: string; description: string; badge?: ReactNode; children: ReactNode
+  icon: ReactNode; color: string; title: ReactNode; description: string; badge?: ReactNode; children: ReactNode
 }) {
   return (
     <Card withBorder radius="lg" padding="lg" shadow="xs">
@@ -175,7 +214,7 @@ function PasswordCard() {
             <PasswordInput label="New password" name="newPassword" autoComplete="new-password" required ref={newPasswordRef} error={fieldErrors.newPassword} value={newPassword} onChange={(e) => setNewPassword(e.currentTarget.value)} />
             <PasswordInput label="Confirm new password" name="confirmPassword" autoComplete="new-password" required ref={confirmPasswordRef} error={fieldErrors.confirmPassword} value={confirmPassword} onChange={(e) => setConfirmPassword(e.currentTarget.value)} />
           </SimpleGrid>
-          <Button type="submit" loading={busy} disabled={busy} w="fit-content">Update password</Button>
+          <Button type="submit" loading={busy} disabled={busy} w="fit-content">Update Password</Button>
         </Stack>
       </form>
     </SettingsCard>
@@ -196,8 +235,8 @@ function AddyCard() {
   useEffect(() => {
     const controller = new AbortController()
     void call('/api/settings/addy', { signal: controller.signal })
-      .then((value) => { if (isAddySettingsResponse(value)) setConfigured(value.configured); else setError('Could not load settings.') })
-      .catch((e) => { if (!controller.signal.aborted) setError(e instanceof Error ? e.message : 'Could not load settings.') })
+      .then((value) => { if (isAddySettingsResponse(value)) setConfigured(value.configured); else setError(loadSettingsError) })
+      .catch(() => { if (!controller.signal.aborted) setError(loadSettingsError) })
       .finally(() => { if (!controller.signal.aborted) setLoading(false) })
     return () => controller.abort()
   }, [])
@@ -222,19 +261,19 @@ function AddyCard() {
     })
   }
 
-  if (loading) return <SettingsCard icon={<IconKey size={22} />} color="teal" title="Addy.io key" description="Validated before saving."><Center mih={120} role="status" aria-busy="true"><Loader size="sm" aria-label="Loading Addy.io settings…" /></Center></SettingsCard>
+  if (loading) return <SettingsCard icon={<IconKey size={22} />} color="teal" title={addyTitle} description="Validated before saving."><Stack role="status" aria-busy="true"><VisuallyHidden>Loading Addy.io settings…</VisuallyHidden><Skeleton height={58} radius="sm" /><Skeleton height={36} width="50%" radius="sm" /></Stack></SettingsCard>
 
   return (
-    <SettingsCard icon={<IconKey size={22} />} color="teal" title="Addy.io key" description="Validated before saving." badge={<StatusBadge configured={configured} />}>
+    <SettingsCard icon={<IconKey size={22} />} color="teal" title={addyTitle} description="Validated before saving." badge={<StatusBadge configured={configured} />}>
       <form onSubmit={submit} noValidate>
         <Stack>
           {error && <Alert color="red" role="alert">{error}</Alert>}
           {notice && <Alert color="green" role="status">{notice}</Alert>}
           <PasswordInput label="API key" name="apiKey" autoComplete="off" spellCheck={false} required ref={addyKeyRef} error={fieldErrors.addyKey} value={addyKey} onChange={(e) => setAddyKey(e.currentTarget.value)} placeholder={configured ? 'New key…' : 'API key…'} />
           <Group>
-            <Button type="submit" loading={busy === 'save'} disabled={busy !== null}>Save key</Button>
-            {configured && <Button type="button" variant="default" loading={busy === 'test'} disabled={busy !== null} onClick={() => void run('test', async () => { await call('/api/settings/addy/test', { method: 'POST' }); setNotice('Key is valid.') })}>Test key</Button>}
-            {configured && <Button type="button" color="red" variant="light" loading={busy === 'remove'} disabled={busy !== null} onClick={() => { if (window.confirm('Remove saved key? Aliases will stop working.')) void run('remove', async () => { await call('/api/settings/addy', { method: 'DELETE' }); setConfigured(false); setNotice('Key removed.') }) }}>Remove key</Button>}
+            <Button type="submit" loading={busy === 'save'} disabled={busy !== null}>Save Key</Button>
+            {configured && <Button type="button" variant="default" loading={busy === 'test'} disabled={busy !== null} onClick={() => void run('test', async () => { await call('/api/settings/addy/test', { method: 'POST' }); setNotice('Key is valid.') })}>Test Key</Button>}
+            {configured && <Button type="button" color="red" variant="light" loading={busy === 'remove'} disabled={busy !== null} onClick={() => { if (window.confirm('Remove saved key? Aliases will stop working.')) void run('remove', async () => { await call('/api/settings/addy', { method: 'DELETE' }); setConfigured(false); setNotice('Key removed.') }) }}>Remove Key</Button>}
           </Group>
         </Stack>
       </form>
@@ -263,14 +302,14 @@ function OidcCard() {
     const controller = new AbortController()
     void call('/api/settings/oidc', { signal: controller.signal })
       .then((value) => {
-        if (!isOidcSettingsResponse(value)) { setError('Could not load settings.'); return }
+        if (!isOidcSettingsResponse(value)) { setError(loadSettingsError); return }
         setConfigured(value.configured)
         setIssuer(value.issuer)
         setClientId(value.clientId ?? '')
-        setCallbackUrl(value.callbackUrl ?? '')
+        setCallbackUrl(value.callbackUrl)
         setBaseline({ issuer: value.issuer, clientId: value.clientId ?? '' })
       })
-      .catch((e) => { if (!controller.signal.aborted) setError(e instanceof Error ? e.message : 'Could not load settings.') })
+      .catch(() => { if (!controller.signal.aborted) setError(loadSettingsError) })
       .finally(() => { if (!controller.signal.aborted) setLoading(false) })
     return () => controller.abort()
   }, [])
@@ -306,7 +345,7 @@ function OidcCard() {
     })()
   }
 
-  if (loading) return <SettingsCard icon={<IconShieldLock size={22} />} color="indigo" title="OIDC" description="Pinned to the admin email."><Center mih={120} role="status" aria-busy="true"><Loader size="sm" aria-label="Loading OIDC settings…" /></Center></SettingsCard>
+  if (loading) return <SettingsCard icon={<IconShieldLock size={22} />} color="indigo" title="OIDC" description="Pinned to the admin email."><Stack role="status" aria-busy="true"><VisuallyHidden>Loading OIDC settings…</VisuallyHidden><Skeleton height={82} radius="sm" /><Skeleton height={58} radius="sm" /><Skeleton height={58} radius="sm" /><Skeleton height={58} radius="sm" /><Skeleton height={36} width="40%" radius="sm" /></Stack></SettingsCard>
 
   return (
     <SettingsCard icon={<IconShieldLock size={22} />} color="indigo" title="OIDC" description="Pinned to the admin email." badge={<StatusBadge configured={configured} />}>
@@ -318,7 +357,25 @@ function OidcCard() {
           <TextInput label="Client ID" name="clientId" autoComplete="off" spellCheck={false} required disabled={configured} ref={clientIdRef} error={fieldErrors.clientId} value={clientId} onChange={(e) => setClientId(e.currentTarget.value)} />
           <PasswordInput label="Client secret" name="clientSecret" autoComplete="off" spellCheck={false} required ref={clientSecretRef} error={fieldErrors.clientSecret} value={oidcSecret} onChange={(e) => setOidcSecret(e.currentTarget.value)} />
           <Button type="submit" loading={busy} disabled={busy} w="fit-content">Save OIDC</Button>
-          {configured && <Text size="sm" style={{ wordBreak: 'break-all' }}>Callback URL: <Anchor href={callbackUrl}>{callbackUrl}</Anchor></Text>}
+          {callbackUrl && (
+            <Stack gap={4}>
+              <Group justify="space-between" gap="xs" wrap="nowrap">
+                <Text size="sm" fw={500}>Callback URL</Text>
+                <CopyButton value={callbackUrl} timeout={2000}>
+                  {({ copied, copy }) => (
+                    <Tooltip label={copied ? 'Copied' : 'Copy'} withArrow>
+                      <ActionIcon size="sm" color={copied ? 'teal' : 'gray'} variant="subtle" onClick={copy} aria-label={copied ? 'Copied' : 'Copy callback URL'}>
+                        {copied ? <IconCheck size={16} aria-hidden="true" /> : <IconCopy size={16} aria-hidden="true" />}
+                        <VisuallyHidden aria-live="polite">{copied ? 'Copied' : ''}</VisuallyHidden>
+                      </ActionIcon>
+                    </Tooltip>
+                  )}
+                </CopyButton>
+              </Group>
+              <Code style={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{callbackUrl}</Code>
+              <Text size="xs" c="dimmed">Register this exact URL with your identity provider.</Text>
+            </Stack>
+          )}
         </Stack>
       </form>
     </SettingsCard>
@@ -341,7 +398,7 @@ function SettingsPage() {
         </section>
         <section aria-labelledby="services-heading">
           <Stack gap="md">
-            <Title id="services-heading" order={2} size="sm" tt="uppercase" c="dimmed" fw={600}>Connected services</Title>
+            <Title id="services-heading" order={2} size="sm" tt="uppercase" c="dimmed" fw={600}>Connected Services</Title>
             <SimpleGrid cols={{ base: 1, md: 2 }} spacing="lg" style={{ alignItems: 'start' }}>
               <AddyCard />
               <OidcCard />
@@ -357,18 +414,47 @@ function App() {
   const { data: session, isPending } = authClient.useSession()
   const [page, setPage] = useState<Page>(readPage)
   const [opened, { toggle, close }] = useDisclosure()
+  const currentPage = useRef<Page>(page)
+  const allowedHashNavigation = useRef(false)
 
   useEffect(() => {
-    const sync = () => setPage(readPage())
+    const sync = () => {
+      const next = readPage(currentPage.current)
+      if (next === currentPage.current) {
+        allowedHashNavigation.current = false
+        return
+      }
+      const allowed = allowedHashNavigation.current
+      allowedHashNavigation.current = false
+      if (!allowed && hasUnsavedChanges() && !window.confirm(discardChangesPrompt)) {
+        window.history.replaceState(null, '', `#${currentPage.current}`)
+        return
+      }
+      currentPage.current = next
+      setPage(next)
+    }
     window.addEventListener('hashchange', sync)
     return () => window.removeEventListener('hashchange', sync)
   }, [])
 
-  if (isPending) return <Center mih="100dvh"><Loader size="sm" aria-label="Loading…" /></Center>
+  const allowRoute = (target: Page, event: MouseEvent<HTMLElement>) => {
+    if (target === page) {
+      allowedHashNavigation.current = window.location.hash !== `#${target}`
+      return true
+    }
+    if (!hasUnsavedChanges() || window.confirm(discardChangesPrompt)) {
+      allowedHashNavigation.current = true
+      return true
+    }
+    event.preventDefault()
+    return false
+  }
+
+  if (isPending) return <Center mih="100dvh" role="status"><Loader size="sm" aria-hidden="true" /><VisuallyHidden>Loading…</VisuallyHidden></Center>
   if (!session) return <Login />
   return (
     <>
-      <a href="#main-content" className="skip-link">Skip to main content</a>
+      <SkipLink />
       <AppShell
         header={{ height: 56 }}
         navbar={{ width: 260, breakpoint: 'sm', collapsed: { mobile: !opened } }}
@@ -376,27 +462,27 @@ function App() {
       >
         <AppShell.Header>
           <Group h="100%" px="md" gap="sm">
-            <Burger opened={opened} onClick={toggle} hiddenFrom="sm" size="sm" aria-label="Toggle navigation" />
-            <Anchor href="#home" underline="never" fw={800} c="blue" onClick={close}>Cloakmail</Anchor>
+            <Burger opened={opened} onClick={toggle} hiddenFrom="sm" size="sm" aria-label="Toggle navigation" aria-expanded={opened} aria-controls="main-navigation" />
+            <Anchor href="#home" underline="never" fw={800} c="blue" translate="no" onClick={(event) => { if (allowRoute('home', event)) close() }}>Cloakmail</Anchor>
           </Group>
         </AppShell.Header>
-        <AppShell.Navbar p="md" component="nav" aria-label="Main navigation">
+        <AppShell.Navbar id="main-navigation" p="md" component="nav" aria-label="Main navigation">
           <AppShell.Section grow component={ScrollArea}>
             <Stack gap={4}>
-              <NavLink color="blue" href="#home" label="Home" description="Alias dashboard" leftSection={<IconHome2 size={18} aria-hidden="true" />} active={page === 'home'} aria-current={page === 'home' ? 'page' : undefined} variant="light" onClick={close} />
-              <NavLink color="blue" href="#settings" label="Settings" description="Account and integrations" leftSection={<IconSettings size={18} aria-hidden="true" />} active={page === 'settings'} aria-current={page === 'settings' ? 'page' : undefined} variant="light" onClick={close} />
+              <NavLink color="blue" href="#home" label="Home" description="Alias dashboard" leftSection={<IconHome2 size={18} aria-hidden="true" />} active={page === 'home'} aria-current={page === 'home' ? 'page' : undefined} variant="light" onClick={(event) => { if (allowRoute('home', event)) close() }} />
+              <NavLink color="blue" href="#settings" label="Settings" description="Account and integrations" leftSection={<IconSettings size={18} aria-hidden="true" />} active={page === 'settings'} aria-current={page === 'settings' ? 'page' : undefined} variant="light" onClick={(event) => { if (allowRoute('settings', event)) close() }} />
             </Stack>
           </AppShell.Section>
           <AppShell.Section>
             <Divider mb="sm" />
             <Stack gap={4}>
               <Text size="xs" c="dimmed" truncate>{session.user.email}</Text>
-              <NavLink component="button" color="red" variant="subtle" label="Sign out" leftSection={<IconLogout size={18} aria-hidden="true" />} onClick={() => void authClient.signOut()} />
+              <NavLink component="button" color="red" variant="subtle" label="Sign Out" leftSection={<IconLogout size={18} aria-hidden="true" />} onClick={() => { if (hasUnsavedChanges() && !window.confirm(discardChangesPrompt)) return; void authClient.signOut() }} />
             </Stack>
           </AppShell.Section>
         </AppShell.Navbar>
         <AppShell.Main id="main-content" tabIndex={-1}>
-          {page === 'settings' ? <SettingsPage /> : <Container size={720} px={0}><Stack gap="md"><Title order={1}>Cloakmail</Title><Text c="dimmed">Connect Addy.io in Settings.</Text><Button component="a" href="#settings" variant="light" w="fit-content">Open Settings</Button></Stack></Container>}
+          {page === 'settings' ? <SettingsPage /> : <Container size={720} px={0}><Stack gap="md"><Title order={1} translate="no">Cloakmail</Title><Text c="dimmed">Connect <span translate="no">Addy.io</span> in Settings.</Text><Button component="a" href="#settings" variant="light" w="fit-content" onClick={(event) => { if (allowRoute('settings', event)) close() }}>Open Settings</Button></Stack></Container>}
         </AppShell.Main>
       </AppShell>
     </>
