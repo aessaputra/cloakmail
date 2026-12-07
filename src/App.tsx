@@ -39,7 +39,7 @@ function Login() {
       await call('/api/login', { method: 'POST', body: JSON.stringify({ password }) })
       window.location.assign('/')
     } catch {
-      setError('Sign-in failed. Check your password and try again.')
+      setError('Sign-in failed.')
     } finally {
       setBusy(false)
     }
@@ -51,12 +51,12 @@ function Login() {
     try {
       const result = await authClient.signIn.sso({ providerId: 'oidc-provider', callbackURL: '/' })
       if (result.error || !result.data?.url) {
-        setError('OIDC sign-in is not configured or could not start.')
+        setError('OIDC sign-in failed.')
         return
       }
       window.location.assign(result.data.url)
     } catch {
-      setError('OIDC sign-in could not start. Check your connection and try again.')
+      setError('OIDC sign-in failed.')
     } finally {
       setBusy(false)
     }
@@ -65,13 +65,13 @@ function Login() {
   return (
     <Container size={440} my="15vh">
       <Stack gap="lg">
-        <div><Text c="blue" fw={700} size="sm">CLOAKMAIL</Text><Title order={1} mt="xs">Welcome back</Title><Text c="dimmed" mt="xs">Sign in to manage your aliases.</Text></div>
+        <div><Text c="blue" fw={700} size="sm">CLOAKMAIL</Text><Title order={1} mt="xs">Sign in</Title><Text c="dimmed" mt="xs">Admin access only.</Text></div>
         <Card withBorder radius="lg" padding="xl">
           <form onSubmit={submit}>
             <Stack>
               {error && <Alert color="red" role="alert">{error}</Alert>}
-              {oidcStatus === 'error' && <Alert color="red" role="alert">OIDC sign-in is temporarily unavailable.</Alert>}
-              <PasswordInput label="Admin password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.currentTarget.value)} required />
+              {oidcStatus === 'error' && <Alert color="red" role="alert">OIDC unavailable.</Alert>}
+              <PasswordInput label="Admin password" name="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.currentTarget.value)} required />
               <Button type="submit" loading={busy} fullWidth mt="xs">Sign in with password</Button>
               {oidcStatus === 'enabled' && <>
                 <Divider label="or" labelPosition="center" />
@@ -80,7 +80,6 @@ function Login() {
             </Stack>
           </form>
         </Card>
-        <Text size="sm" c="dimmed" ta="center">Private access for the Cloakmail administrator.</Text>
       </Stack>
     </Container>
   )
@@ -100,7 +99,7 @@ function SettingsCard({ icon, color, title, description, badge, children }: {
 }) {
   return (
     <Card withBorder radius="lg" padding="lg" shadow="xs">
-      <Group justify="space-between" align="flex-start" wrap="nowrap" gap="sm" mb="md">
+      <Group justify="space-between" align="flex-start" wrap="wrap" gap="sm" mb="md">
         <Group gap="sm" align="flex-start" wrap="nowrap" style={{ minWidth: 0 }}>
           <ThemeIcon variant="light" color={color} size={40} radius="md" aria-hidden="true">{icon}</ThemeIcon>
           <div style={{ minWidth: 0 }}>
@@ -116,7 +115,7 @@ function SettingsCard({ icon, color, title, description, badge, children }: {
 }
 
 function StatusBadge({ configured }: { configured: boolean }) {
-  return <Badge color={configured ? 'teal' : 'gray'} variant="light" size="sm">{configured ? 'Configured' : 'Not configured'}</Badge>
+  return <Badge color={configured ? 'teal' : 'gray'} variant="light" size="sm" style={{ flexShrink: 0 }}>{configured ? 'Configured' : 'Not configured'}</Badge>
 }
 
 function PasswordCard() {
@@ -135,8 +134,8 @@ function PasswordCard() {
   const submit = (event: FormEvent) => {
     event.preventDefault()
     const issues: FieldErrors = {}
-    if (!currentPassword) issues.currentPassword = 'Enter your current password.'
-    if (newPassword.length < 12) issues.newPassword = 'Use at least 12 characters.'
+    if (!currentPassword) issues.currentPassword = 'Required.'
+    if (newPassword.length < 12) issues.newPassword = 'Minimum 12 characters.'
     if (newPassword !== confirmPassword) issues.confirmPassword = 'Passwords do not match.'
     setError(''); setNotice(''); setFieldErrors(issues)
     if (issues.currentPassword || issues.newPassword || issues.confirmPassword) {
@@ -149,12 +148,12 @@ function PasswordCard() {
       try {
         const result = await authClient.changePassword({ currentPassword, newPassword, revokeOtherSessions: true })
         if (result.error) {
-          setFieldErrors({ currentPassword: 'Current password is incorrect.' })
+          setFieldErrors({ currentPassword: 'Incorrect password.' })
           currentPasswordRef.current?.focus()
           return
         }
         setCurrentPassword(''); setNewPassword(''); setConfirmPassword('')
-        setNotice('Password updated; other sessions were revoked.')
+        setNotice('Password updated.')
       } catch (e) {
         setError(e instanceof Error ? e.message : 'Request failed')
       } finally {
@@ -164,7 +163,7 @@ function PasswordCard() {
   }
 
   return (
-    <SettingsCard icon={<IconLock size={22} />} color="blue" title="Admin Password" description="Choose a password with at least 12 characters.">
+    <SettingsCard icon={<IconLock size={22} />} color="blue" title="Password" description="Minimum 12 characters.">
       <form onSubmit={submit} noValidate>
         <Stack>
           {error && <Alert color="red" role="alert">{error}</Alert>}
@@ -174,7 +173,7 @@ function PasswordCard() {
             <PasswordInput label="New password" name="newPassword" autoComplete="new-password" required ref={newPasswordRef} error={fieldErrors.newPassword} value={newPassword} onChange={(e) => setNewPassword(e.currentTarget.value)} />
             <PasswordInput label="Confirm new password" name="confirmPassword" autoComplete="new-password" required ref={confirmPasswordRef} error={fieldErrors.confirmPassword} value={confirmPassword} onChange={(e) => setConfirmPassword(e.currentTarget.value)} />
           </SimpleGrid>
-          <Button type="submit" loading={busy} disabled={busy} w="fit-content">Update Password</Button>
+          <Button type="submit" loading={busy} disabled={busy} w="fit-content">Update password</Button>
         </Stack>
       </form>
     </SettingsCard>
@@ -195,8 +194,8 @@ function AddyCard() {
   useEffect(() => {
     const controller = new AbortController()
     void call('/api/settings/addy', { signal: controller.signal })
-      .then((value) => { if (isAddySettingsResponse(value)) setConfigured(value.configured); else setError('Settings response was invalid') })
-      .catch((e) => { if (!controller.signal.aborted) setError(e instanceof Error ? e.message : 'Settings could not be loaded') })
+      .then((value) => { if (isAddySettingsResponse(value)) setConfigured(value.configured); else setError('Could not load settings.') })
+      .catch((e) => { if (!controller.signal.aborted) setError(e instanceof Error ? e.message : 'Could not load settings.') })
       .finally(() => { if (!controller.signal.aborted) setLoading(false) })
     return () => controller.abort()
   }, [])
@@ -210,30 +209,30 @@ function AddyCard() {
   const submit = (event: FormEvent) => {
     event.preventDefault()
     if (!addyKey.trim()) {
-      setFieldErrors({ addyKey: 'Enter an API key.' })
+      setFieldErrors({ addyKey: 'Required.' })
       addyKeyRef.current?.focus()
       return
     }
     setFieldErrors({})
     void run('save', async () => {
       await call('/api/settings/addy', { method: 'PUT', body: JSON.stringify({ apiKey: addyKey }) })
-      setAddyKey(''); setConfigured(true); setNotice('Addy.io API key saved.')
+      setAddyKey(''); setConfigured(true); setNotice('Key saved.')
     })
   }
 
-  if (loading) return <SettingsCard icon={<IconKey size={22} />} color="teal" title="Addy.io API Key" description="Validate a key before saving. It is never returned to the browser."><Center mih={120} role="status" aria-busy="true"><Loader size="sm" aria-label="Loading Addy.io settings…" /></Center></SettingsCard>
+  if (loading) return <SettingsCard icon={<IconKey size={22} />} color="teal" title="Addy.io key" description="Validated before saving."><Center mih={120} role="status" aria-busy="true"><Loader size="sm" aria-label="Loading Addy.io settings…" /></Center></SettingsCard>
 
   return (
-    <SettingsCard icon={<IconKey size={22} />} color="teal" title="Addy.io API Key" description="Validate a key before saving. It is never returned to the browser." badge={<StatusBadge configured={configured} />}>
+    <SettingsCard icon={<IconKey size={22} />} color="teal" title="Addy.io key" description="Validated before saving." badge={<StatusBadge configured={configured} />}>
       <form onSubmit={submit} noValidate>
         <Stack>
           {error && <Alert color="red" role="alert">{error}</Alert>}
           {notice && <Alert color="green" role="status">{notice}</Alert>}
-          <PasswordInput label="API key" name="apiKey" autoComplete="off" spellCheck={false} required ref={addyKeyRef} error={fieldErrors.addyKey} value={addyKey} onChange={(e) => setAddyKey(e.currentTarget.value)} placeholder={configured ? 'Enter a new key to replace it…' : 'Paste API key…'} />
+          <PasswordInput label="API key" name="apiKey" autoComplete="off" spellCheck={false} required ref={addyKeyRef} error={fieldErrors.addyKey} value={addyKey} onChange={(e) => setAddyKey(e.currentTarget.value)} placeholder={configured ? 'New key…' : 'API key…'} />
           <Group>
-            <Button type="submit" loading={busy === 'save'} disabled={busy !== null}>Validate and Save</Button>
-            {configured && <Button type="button" variant="default" loading={busy === 'test'} disabled={busy !== null} onClick={() => void run('test', async () => { await call('/api/settings/addy/test', { method: 'POST' }); setNotice('Saved Addy.io API key is valid.') })}>Test Saved Key</Button>}
-            {configured && <Button type="button" color="red" variant="light" loading={busy === 'remove'} disabled={busy !== null} onClick={() => { if (window.confirm('Remove the saved Addy.io API key? Aliases will stop working until a new key is saved.')) void run('remove', async () => { await call('/api/settings/addy', { method: 'DELETE' }); setConfigured(false); setNotice('Addy.io API key removed.') }) }}>Remove API Key</Button>}
+            <Button type="submit" loading={busy === 'save'} disabled={busy !== null}>Save key</Button>
+            {configured && <Button type="button" variant="default" loading={busy === 'test'} disabled={busy !== null} onClick={() => void run('test', async () => { await call('/api/settings/addy/test', { method: 'POST' }); setNotice('Key is valid.') })}>Test key</Button>}
+            {configured && <Button type="button" color="red" variant="light" loading={busy === 'remove'} disabled={busy !== null} onClick={() => { if (window.confirm('Remove saved key? Aliases will stop working.')) void run('remove', async () => { await call('/api/settings/addy', { method: 'DELETE' }); setConfigured(false); setNotice('Key removed.') }) }}>Remove key</Button>}
           </Group>
         </Stack>
       </form>
@@ -262,14 +261,14 @@ function OidcCard() {
     const controller = new AbortController()
     void call('/api/settings/oidc', { signal: controller.signal })
       .then((value) => {
-        if (!isOidcSettingsResponse(value)) { setError('Settings response was invalid'); return }
+        if (!isOidcSettingsResponse(value)) { setError('Could not load settings.'); return }
         setConfigured(value.configured)
         setIssuer(value.issuer)
         setClientId(value.clientId ?? '')
         setCallbackUrl(value.callbackUrl ?? '')
         setBaseline({ issuer: value.issuer, clientId: value.clientId ?? '' })
       })
-      .catch((e) => { if (!controller.signal.aborted) setError(e instanceof Error ? e.message : 'Settings could not be loaded') })
+      .catch((e) => { if (!controller.signal.aborted) setError(e instanceof Error ? e.message : 'Could not load settings.') })
       .finally(() => { if (!controller.signal.aborted) setLoading(false) })
     return () => controller.abort()
   }, [])
@@ -277,13 +276,13 @@ function OidcCard() {
   const submit = (event: FormEvent) => {
     event.preventDefault()
     const issues: FieldErrors = {}
-    if (!issuer.trim()) issues.issuer = 'Enter the issuer URL.'
+    if (!issuer.trim()) issues.issuer = 'Required.'
     else {
-      try { if (new URL(issuer).protocol !== 'https:') issues.issuer = 'Issuer must use HTTPS.' }
-      catch { issues.issuer = 'Enter a valid URL.' }
+      try { if (new URL(issuer).protocol !== 'https:') issues.issuer = 'Must use HTTPS.' }
+      catch { issues.issuer = 'Invalid URL.' }
     }
-    if (!clientId.trim()) issues.clientId = 'Enter the client ID.'
-    if (!oidcSecret.trim()) issues.clientSecret = 'Enter the client secret.'
+    if (!clientId.trim()) issues.clientId = 'Required.'
+    if (!oidcSecret.trim()) issues.clientSecret = 'Required.'
     setError(''); setNotice(''); setFieldErrors(issues)
     if (issues.issuer || issues.clientId || issues.clientSecret) {
       const first = issues.issuer ? issuerRef : issues.clientId ? clientIdRef : clientSecretRef
@@ -296,7 +295,7 @@ function OidcCard() {
         const result = await call('/api/settings/oidc', { method: 'PUT', body: JSON.stringify({ issuer, clientId, clientSecret: oidcSecret }) })
         setOidcSecret(''); setConfigured(true); setCallbackUrl(result.callbackUrl)
         setBaseline({ issuer, clientId })
-        setNotice('OIDC configuration saved.')
+        setNotice('OIDC saved.')
       } catch (e) {
         setError(e instanceof Error ? e.message : 'Request failed')
       } finally {
@@ -305,10 +304,10 @@ function OidcCard() {
     })()
   }
 
-  if (loading) return <SettingsCard icon={<IconShieldLock size={22} />} color="indigo" title="OIDC Provider" description="Only the configured issuer and subject can sign in."><Center mih={120} role="status" aria-busy="true"><Loader size="sm" aria-label="Loading OIDC settings…" /></Center></SettingsCard>
+  if (loading) return <SettingsCard icon={<IconShieldLock size={22} />} color="indigo" title="OIDC" description="Pinned to the admin email."><Center mih={120} role="status" aria-busy="true"><Loader size="sm" aria-label="Loading OIDC settings…" /></Center></SettingsCard>
 
   return (
-    <SettingsCard icon={<IconShieldLock size={22} />} color="indigo" title="OIDC Provider" description="Only the configured issuer and subject can sign in." badge={<StatusBadge configured={configured} />}>
+    <SettingsCard icon={<IconShieldLock size={22} />} color="indigo" title="OIDC" description="Pinned to the admin email." badge={<StatusBadge configured={configured} />}>
       <form onSubmit={submit} noValidate>
         <Stack>
           {error && <Alert color="red" role="alert">{error}</Alert>}
@@ -316,8 +315,8 @@ function OidcCard() {
           <TextInput label="Issuer URL" name="issuer" type="url" inputMode="url" autoComplete="off" spellCheck={false} required ref={issuerRef} error={fieldErrors.issuer} placeholder="https://id.example.com…" value={issuer} onChange={(e) => setIssuer(e.currentTarget.value)} />
           <TextInput label="Client ID" name="clientId" autoComplete="off" spellCheck={false} required ref={clientIdRef} error={fieldErrors.clientId} value={clientId} onChange={(e) => setClientId(e.currentTarget.value)} />
           <PasswordInput label="Client secret" name="clientSecret" autoComplete="off" spellCheck={false} required ref={clientSecretRef} error={fieldErrors.clientSecret} value={oidcSecret} onChange={(e) => setOidcSecret(e.currentTarget.value)} />
-          <Button type="submit" loading={busy} disabled={busy}>Save OIDC Configuration</Button>
-          {configured && <Text size="sm" style={{ wordBreak: 'break-all' }}>Register this callback URL with your OIDC provider: <Anchor href={callbackUrl}>{callbackUrl}</Anchor></Text>}
+          <Button type="submit" loading={busy} disabled={busy}>Save OIDC</Button>
+          {configured && <Text size="sm" style={{ wordBreak: 'break-all' }}>Callback URL: <Anchor href={callbackUrl}>{callbackUrl}</Anchor></Text>}
         </Stack>
       </form>
     </SettingsCard>
@@ -326,20 +325,29 @@ function OidcCard() {
 
 function SettingsPage() {
   return (
-    <Stack maw={880} mx="auto" gap="xl">
-      <div><Title order={1}>Settings</Title><Text c="dimmed" mt="xs">Manage your identity and connected services.</Text></div>
-      <Stack gap="md">
-        <Title order={2} size="sm" tt="uppercase" c="dimmed" fw={600}>Account</Title>
-        <PasswordCard />
+    <Container size={880} px={0}>
+      <Stack gap="xl">
+        <Stack gap={4}>
+          <Title order={1}>Settings</Title>
+          <Text c="dimmed">Account and integrations.</Text>
+        </Stack>
+        <section aria-labelledby="account-heading">
+          <Stack gap="md">
+            <Title id="account-heading" order={2} size="sm" tt="uppercase" c="dimmed" fw={600}>Account</Title>
+            <PasswordCard />
+          </Stack>
+        </section>
+        <section aria-labelledby="services-heading">
+          <Stack gap="md">
+            <Title id="services-heading" order={2} size="sm" tt="uppercase" c="dimmed" fw={600}>Connected services</Title>
+            <SimpleGrid cols={{ base: 1, md: 2 }} spacing="lg" style={{ alignItems: 'start' }}>
+              <AddyCard />
+              <OidcCard />
+            </SimpleGrid>
+          </Stack>
+        </section>
       </Stack>
-      <Stack gap="md">
-        <Title order={2} size="sm" tt="uppercase" c="dimmed" fw={600}>Connected services</Title>
-        <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md" style={{ alignItems: 'start' }}>
-          <AddyCard />
-          <OidcCard />
-        </SimpleGrid>
-      </Stack>
-    </Stack>
+    </Container>
   )
 }
 
@@ -361,27 +369,28 @@ function App() {
       <a href="#main-content" className="skip-link">Skip to main content</a>
       <AppShell
         header={{ height: 56 }}
-        navbar={{ width: 240, breakpoint: 'sm', collapsed: { mobile: !opened } }}
+        navbar={{ width: 260, breakpoint: 'sm', collapsed: { mobile: !opened } }}
         padding={{ base: 'md', sm: 'xl' }}
       >
         <AppShell.Header>
-          <Group h="100%" px="md">
+          <Group h="100%" px="md" gap="sm">
             <Burger opened={opened} onClick={toggle} hiddenFrom="sm" size="sm" aria-label="Toggle navigation" />
             <Anchor href="#home" underline="never" fw={800} c="blue" onClick={close}>Cloakmail</Anchor>
           </Group>
         </AppShell.Header>
-        <AppShell.Navbar p="sm">
+        <AppShell.Navbar p="md" component="nav" aria-label="Main navigation">
           <AppShell.Section grow>
-            <NavLink href="#home" label="Home" leftSection={<IconHome2 size={18} aria-hidden="true" />} active={page === 'home'} aria-current={page === 'home' ? 'page' : undefined} variant="light" onClick={close} />
-            <NavLink href="#settings" label="Settings" leftSection={<IconSettings size={18} aria-hidden="true" />} active={page === 'settings'} aria-current={page === 'settings' ? 'page' : undefined} variant="light" onClick={close} />
+            <NavLink color="blue" href="#home" label="Home" description="Alias dashboard" leftSection={<IconHome2 size={18} aria-hidden="true" />} active={page === 'home'} aria-current={page === 'home' ? 'page' : undefined} variant="light" onClick={close} />
+            <NavLink color="blue" href="#settings" label="Settings" description="Account and integrations" leftSection={<IconSettings size={18} aria-hidden="true" />} active={page === 'settings'} aria-current={page === 'settings' ? 'page' : undefined} variant="light" onClick={close} />
           </AppShell.Section>
           <AppShell.Section>
-            <Divider mb="xs" />
-            <NavLink label="Sign out" leftSection={<IconLogout size={18} aria-hidden="true" />} onClick={() => void authClient.signOut()} />
+            <Divider mb="sm" />
+            <Text size="xs" c="dimmed" truncate mb="xs">{session.user.email}</Text>
+            <NavLink component="button" color="red" variant="subtle" label="Sign out" leftSection={<IconLogout size={18} aria-hidden="true" />} onClick={() => void authClient.signOut()} />
           </AppShell.Section>
         </AppShell.Navbar>
         <AppShell.Main id="main-content" tabIndex={-1}>
-          {page === 'settings' ? <SettingsPage /> : <Stack maw={720} mx="auto"><Title order={1}>Cloakmail</Title><Text c="dimmed">Alias dashboard is ready for your Addy.io integration.</Text><Button component="a" href="#settings" variant="light" w="fit-content">Open settings</Button></Stack>}
+          {page === 'settings' ? <SettingsPage /> : <Container size={720} px={0}><Stack gap="md"><Title order={1}>Cloakmail</Title><Text c="dimmed">Connect Addy.io in Settings.</Text><Button component="a" href="#settings" variant="light" w="fit-content">Open Settings</Button></Stack></Container>}
         </AppShell.Main>
       </AppShell>
     </>

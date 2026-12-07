@@ -9,6 +9,24 @@ body {
   margin: 0;
 }
 
+a,
+button,
+input,
+select,
+textarea {
+  touch-action: manipulation;
+}
+
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+
+#main-content {
+  scroll-margin-top: 4.5rem;
+}
+
 .skip-link {
   position: absolute;
   top: -3rem;
