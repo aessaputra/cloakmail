@@ -30,7 +30,9 @@ const fetchDiscovery = (endpoint: string, address: LookupAddress): Promise<strin
   new Promise((resolve, reject) => {
     const req = request(endpoint, {
       headers: { accept: 'application/json' },
-      lookup: (_hostname, _options, callback) => callback(null, address.address, address.family),
+      lookup: (_hostname, options, callback) => options.all
+        ? callback(null, [address])
+        : callback(null, address.address, address.family),
       timeout: 10_000,
     }, (res) => {
       if (res.statusCode !== 200) {
@@ -73,7 +75,7 @@ export const getOidcSettings = async (requestOrigin: string): Promise<OidcSettin
 }
 
 export const saveOidcSettings = async (input: SaveOidcInput, request: Request): Promise<SaveOidcResult> => {
-  const issuer = input.issuer?.trim().replace(/\/$/, '')
+  const issuer = input.issuer?.trim()
   const clientId = input.clientId?.trim()
   const clientSecret = input.clientSecret?.trim()
   if (!issuer || !clientId || !clientSecret || issuer.length > 2048 || clientId.length > 512 || clientSecret.length > 4096) {
@@ -96,7 +98,7 @@ export const saveOidcSettings = async (input: SaveOidcInput, request: Request): 
   if (!addresses.length || addresses.some(({ address }) => !isPublicHostname(address))) {
     return { ok: false, error: 'Issuer must resolve only to public addresses' }
   }
-  const discoveryEndpoint = `${issuer}/.well-known/openid-configuration`
+  const discoveryEndpoint = `${issuer.replace(/\/$/, '')}/.well-known/openid-configuration`
   const address = addresses.find((candidate) => candidate.family === 4) ?? addresses[0]
   const discoveryBody = await fetchDiscovery(discoveryEndpoint, address).catch(() => null)
   if (discoveryBody === null) return { ok: false, error: 'OIDC provider discovery endpoint is unavailable' }
@@ -116,16 +118,20 @@ export const saveOidcSettings = async (input: SaveOidcInput, request: Request): 
     oidcConfig: { clientId, clientSecret, discoveryEndpoint, scopes: ['openid', 'profile', 'email'], pkce: true },
   }
   const existing = await pool.query('SELECT id FROM "ssoProvider" WHERE "providerId" = $1 LIMIT 1', [providerId])
-  if (existing.rows[0]) {
-    await auth.api.updateSSOProvider({ body, headers: request.headers })
-  } else {
-    try {
-      await auth.api.registerSSOProvider({ body, headers: request.headers })
-    } catch (error) {
-      const raced = await pool.query('SELECT id FROM "ssoProvider" WHERE "providerId" = $1 LIMIT 1', [providerId])
-      if (!raced.rows[0]) throw error
+  try {
+    if (existing.rows[0]) {
       await auth.api.updateSSOProvider({ body, headers: request.headers })
+    } else {
+      try {
+        await auth.api.registerSSOProvider({ body, headers: request.headers })
+      } catch (error) {
+        const raced = await pool.query('SELECT id FROM "ssoProvider" WHERE "providerId" = $1 LIMIT 1', [providerId])
+        if (!raced.rows[0]) throw error
+        await auth.api.updateSSOProvider({ body, headers: request.headers })
+      }
     }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error && error.message ? error.message : 'OIDC provider could not be saved' }
   }
   return { ok: true, callbackUrl: `${new URL(request.url).origin}${callbackPath}` }
 }

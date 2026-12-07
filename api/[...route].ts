@@ -29,6 +29,10 @@ app.use('/api/settings/*', async (c, next) => {
   if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(c.req.method)) return requireSameOriginRequest(c, next)
   await next()
 })
+app.get('/api/oidc/status', async (c) => {
+  const result = await getOidcSettings(new URL(c.req.url).origin)
+  return c.json({ configured: result.ok && result.settings.configured })
+})
 app.get('/api/settings/addy', async (c) => {
   return c.json({ configured: await isAddyConfigured() })
 })
@@ -47,7 +51,8 @@ app.delete('/api/settings/addy', async (c) => {
 app.post('/api/settings/addy/test', async (c) => {
   const apiKey = await getAddyKey()
   if (!apiKey) return c.json({ error: 'No Addy.io API key configured' }, 400)
-  return c.json({ valid: await verifyAddyKey(apiKey) })
+  if (!(await verifyAddyKey(apiKey))) return c.json({ error: 'Addy.io rejected this API key' }, 400)
+  return c.json({ valid: true })
 })
 app.get('/api/settings/oidc', async (c) => {
   const result = await getOidcSettings(new URL(c.req.url).origin)

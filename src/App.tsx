@@ -23,7 +23,7 @@ function Login() {
 
   useEffect(() => {
     let active = true
-    void call('/api/settings/oidc').then((settings) => {
+    void call('/api/oidc/status').then((settings) => {
       if (!active) return
       if (isOidcStatusResponse(settings)) setOidcStatus(settings.configured ? 'enabled' : 'disabled')
       else setOidcStatus('error')
@@ -312,8 +312,8 @@ function OidcCard() {
         <Stack>
           {error && <Alert color="red" role="alert">{error}</Alert>}
           {notice && <Alert color="green" role="status">{notice}</Alert>}
-          <TextInput label="Issuer URL" name="issuer" type="url" inputMode="url" autoComplete="off" spellCheck={false} required ref={issuerRef} error={fieldErrors.issuer} placeholder="https://id.example.com…" value={issuer} onChange={(e) => setIssuer(e.currentTarget.value)} />
-          <TextInput label="Client ID" name="clientId" autoComplete="off" spellCheck={false} required ref={clientIdRef} error={fieldErrors.clientId} value={clientId} onChange={(e) => setClientId(e.currentTarget.value)} />
+          <TextInput label="Issuer URL" name="issuer" type="url" inputMode="url" autoComplete="off" spellCheck={false} required disabled={configured} ref={issuerRef} error={fieldErrors.issuer} placeholder="https://id.example.com…" value={issuer} onChange={(e) => setIssuer(e.currentTarget.value)} />
+          <TextInput label="Client ID" name="clientId" autoComplete="off" spellCheck={false} required disabled={configured} ref={clientIdRef} error={fieldErrors.clientId} value={clientId} onChange={(e) => setClientId(e.currentTarget.value)} />
           <PasswordInput label="Client secret" name="clientSecret" autoComplete="off" spellCheck={false} required ref={clientSecretRef} error={fieldErrors.clientSecret} value={oidcSecret} onChange={(e) => setOidcSecret(e.currentTarget.value)} />
           <Button type="submit" loading={busy} disabled={busy}>Save OIDC</Button>
           {configured && <Text size="sm" style={{ wordBreak: 'break-all' }}>Callback URL: <Anchor href={callbackUrl}>{callbackUrl}</Anchor></Text>}

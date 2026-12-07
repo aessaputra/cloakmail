@@ -38,6 +38,7 @@ export const auth = betterAuth({
   plugins: [
     sso({
       disableImplicitSignUp: true,
+      trustEmailVerified: true,
       providersLimit: 1,
       resolveUser: async (input, { database }) => {
         const [stored] = await database.findMany<{ issuer: string }>({
@@ -54,6 +55,7 @@ export const auth = betterAuth({
         if (
           input.protocol !== 'oidc' ||
           input.providerId !== 'oidc-provider' ||
+          input.providerUser.emailVerified !== true ||
           !stored?.issuer || !adminUser ||
           !matchesAdminIdentity(
             { issuer: input.accountKey.issuer, email: input.providerUser.email },
