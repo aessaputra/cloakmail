@@ -19,7 +19,7 @@ export const auth = betterAuth({
   appName: 'Cloakmail',
   baseURL,
   secret: authSecret,
-  trustedOrigins: [baseURL, ...(process.env.OIDC_PROVIDER_ORIGIN ? [process.env.OIDC_PROVIDER_ORIGIN] : [])],
+  trustedOrigins: [baseURL],
   database: pool,
   emailAndPassword: {
     enabled: true,

@@ -102,20 +102,48 @@ export const saveOidcSettings = async (input: SaveOidcInput, request: Request): 
   const address = addresses.find((candidate) => candidate.family === 4) ?? addresses[0]
   const discoveryBody = await fetchDiscovery(discoveryEndpoint, address).catch(() => null)
   if (discoveryBody === null) return { ok: false, error: 'OIDC provider discovery endpoint is unavailable' }
-  let metadata: { issuer?: string }
+  let metadata: Record<string, unknown>
   try {
     const body: unknown = JSON.parse(discoveryBody)
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error('Invalid discovery document')
-    metadata = body as { issuer?: string }
+    metadata = body as Record<string, unknown>
   } catch {
     return { ok: false, error: 'OIDC provider discovery document is invalid' }
   }
+  const endpoint = (key: string): string | undefined =>
+    typeof metadata[key] === 'string' && metadata[key] ? metadata[key] as string : undefined
+  const authorizationEndpoint = endpoint('authorization_endpoint')
+  const tokenEndpoint = endpoint('token_endpoint')
+  const jwksEndpoint = endpoint('jwks_uri')
   if (metadata.issuer !== issuer) return { ok: false, error: 'Discovery issuer does not match configured issuer' }
+  if (!authorizationEndpoint || !tokenEndpoint || !jwksEndpoint) {
+    return { ok: false, error: 'Discovery document is missing required OIDC endpoints' }
+  }
+  const methods = Array.isArray(metadata.token_endpoint_auth_methods_supported)
+    ? metadata.token_endpoint_auth_methods_supported.filter((method): method is string => typeof method === 'string')
+    : []
+  const tokenEndpointAuthentication: 'client_secret_basic' | 'client_secret_post' | 'private_key_jwt' = methods.includes('client_secret_basic') || methods.length === 0
+    ? 'client_secret_basic'
+    : methods.includes('client_secret_post')
+      ? 'client_secret_post'
+      : methods.includes('private_key_jwt') ? 'private_key_jwt' : 'client_secret_basic'
   const body = {
     providerId,
     issuer,
     domain: 'admin.invalid',
-    oidcConfig: { clientId, clientSecret, discoveryEndpoint, scopes: ['openid', 'profile', 'email'], pkce: true },
+    oidcConfig: {
+      clientId,
+      clientSecret,
+      skipDiscovery: true,
+      discoveryEndpoint,
+      authorizationEndpoint,
+      tokenEndpoint,
+      jwksEndpoint,
+      userInfoEndpoint: endpoint('userinfo_endpoint'),
+      tokenEndpointAuthentication,
+      scopes: ['openid', 'profile', 'email'],
+      pkce: true,
+    },
   }
   const existing = await pool.query('SELECT id FROM "ssoProvider" WHERE "providerId" = $1 LIMIT 1', [providerId])
   try {
