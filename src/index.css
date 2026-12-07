@@ -8,3 +8,21 @@ body,
 body {
   margin: 0;
 }
+
+.skip-link {
+  position: absolute;
+  top: -3rem;
+  left: 1rem;
+  z-index: 1000;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--mantine-radius-sm);
+  background: var(--mantine-color-blue-6);
+  color: var(--mantine-color-white);
+  font-weight: 600;
+}
+
+.skip-link:focus-visible {
+  top: 1rem;
+  outline: 2px solid var(--mantine-color-blue-3);
+  outline-offset: 2px;
+}
