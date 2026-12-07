@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import {
-  Alert, Anchor, AppShell, Badge, Button, Burger, Card, Center, Container, Divider, Group,
-  Loader, NavLink, PasswordInput, SimpleGrid, Stack, Text, TextInput, ThemeIcon, Title,
+  Alert, Anchor, AppShell, Badge, Box, Burger, Button, Card, Center, Container, Divider, Group,
+  Loader, NavLink, PasswordInput, ScrollArea, SimpleGrid, Stack, Text, TextInput, ThemeIcon, Title,
 } from '@mantine/core'
 import { useDisclosure } from '@mantine/hooks'
 import { IconHome2, IconKey, IconLock, IconLogout, IconSettings, IconShieldLock } from '@tabler/icons-react'
@@ -88,7 +88,7 @@ function Login() {
 function useUnsavedChanges(dirty: boolean) {
   useEffect(() => {
     if (!dirty) return
-    const warn = (event: BeforeUnloadEvent) => { event.preventDefault() }
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = '' }
     window.addEventListener('beforeunload', warn)
     return () => window.removeEventListener('beforeunload', warn)
   }, [dirty])
@@ -99,17 +99,19 @@ function SettingsCard({ icon, color, title, description, badge, children }: {
 }) {
   return (
     <Card withBorder radius="lg" padding="lg" shadow="xs">
-      <Group justify="space-between" align="flex-start" wrap="wrap" gap="sm" mb="md">
-        <Group gap="sm" align="flex-start" wrap="nowrap" style={{ minWidth: 0 }}>
-          <ThemeIcon variant="light" color={color} size={40} radius="md" aria-hidden="true">{icon}</ThemeIcon>
-          <div style={{ minWidth: 0 }}>
-            <Title order={3} size="h4">{title}</Title>
-            <Text size="sm" c="dimmed">{description}</Text>
-          </div>
+      <Card.Section withBorder inheritPadding py="sm">
+        <Group justify="space-between" align="flex-start" wrap="wrap" gap="sm">
+          <Group gap="sm" align="flex-start" wrap="nowrap" style={{ minWidth: 0 }}>
+            <ThemeIcon variant="light" color={color} size={40} radius="md" aria-hidden="true">{icon}</ThemeIcon>
+            <div style={{ minWidth: 0 }}>
+              <Title order={3} size="h4">{title}</Title>
+              <Text size="sm" c="dimmed">{description}</Text>
+            </div>
+          </Group>
+          {badge}
         </Group>
-        {badge}
-      </Group>
-      {children}
+      </Card.Section>
+      <Box mt="md">{children}</Box>
     </Card>
   )
 }
@@ -315,7 +317,7 @@ function OidcCard() {
           <TextInput label="Issuer URL" name="issuer" type="url" inputMode="url" autoComplete="off" spellCheck={false} required disabled={configured} ref={issuerRef} error={fieldErrors.issuer} placeholder="https://id.example.com…" value={issuer} onChange={(e) => setIssuer(e.currentTarget.value)} />
           <TextInput label="Client ID" name="clientId" autoComplete="off" spellCheck={false} required disabled={configured} ref={clientIdRef} error={fieldErrors.clientId} value={clientId} onChange={(e) => setClientId(e.currentTarget.value)} />
           <PasswordInput label="Client secret" name="clientSecret" autoComplete="off" spellCheck={false} required ref={clientSecretRef} error={fieldErrors.clientSecret} value={oidcSecret} onChange={(e) => setOidcSecret(e.currentTarget.value)} />
-          <Button type="submit" loading={busy} disabled={busy}>Save OIDC</Button>
+          <Button type="submit" loading={busy} disabled={busy} w="fit-content">Save OIDC</Button>
           {configured && <Text size="sm" style={{ wordBreak: 'break-all' }}>Callback URL: <Anchor href={callbackUrl}>{callbackUrl}</Anchor></Text>}
         </Stack>
       </form>
@@ -379,14 +381,18 @@ function App() {
           </Group>
         </AppShell.Header>
         <AppShell.Navbar p="md" component="nav" aria-label="Main navigation">
-          <AppShell.Section grow>
-            <NavLink color="blue" href="#home" label="Home" description="Alias dashboard" leftSection={<IconHome2 size={18} aria-hidden="true" />} active={page === 'home'} aria-current={page === 'home' ? 'page' : undefined} variant="light" onClick={close} />
-            <NavLink color="blue" href="#settings" label="Settings" description="Account and integrations" leftSection={<IconSettings size={18} aria-hidden="true" />} active={page === 'settings'} aria-current={page === 'settings' ? 'page' : undefined} variant="light" onClick={close} />
+          <AppShell.Section grow component={ScrollArea}>
+            <Stack gap={4}>
+              <NavLink color="blue" href="#home" label="Home" description="Alias dashboard" leftSection={<IconHome2 size={18} aria-hidden="true" />} active={page === 'home'} aria-current={page === 'home' ? 'page' : undefined} variant="light" onClick={close} />
+              <NavLink color="blue" href="#settings" label="Settings" description="Account and integrations" leftSection={<IconSettings size={18} aria-hidden="true" />} active={page === 'settings'} aria-current={page === 'settings' ? 'page' : undefined} variant="light" onClick={close} />
+            </Stack>
           </AppShell.Section>
           <AppShell.Section>
             <Divider mb="sm" />
-            <Text size="xs" c="dimmed" truncate mb="xs">{session.user.email}</Text>
-            <NavLink component="button" color="red" variant="subtle" label="Sign out" leftSection={<IconLogout size={18} aria-hidden="true" />} onClick={() => void authClient.signOut()} />
+            <Stack gap={4}>
+              <Text size="xs" c="dimmed" truncate>{session.user.email}</Text>
+              <NavLink component="button" color="red" variant="subtle" label="Sign out" leftSection={<IconLogout size={18} aria-hidden="true" />} onClick={() => void authClient.signOut()} />
+            </Stack>
           </AppShell.Section>
         </AppShell.Navbar>
         <AppShell.Main id="main-content" tabIndex={-1}>
