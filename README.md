@@ -15,7 +15,7 @@ Isi `.env.local`:
 - `DATABASE_URL`: pooled Neon connection string untuk runtime.
 - `DATABASE_URL_UNPOOLED`: direct connection string untuk migration; salin ke `DATABASE_URL` sementara saat migration.
 - `BETTER_AUTH_SECRET`, `SETTINGS_ENCRYPTION_KEY`, `ADMIN_USER_ID`, `ADMIN_EMAIL`, dan `ADMIN_PASSWORD`.
-- `OIDC_ISSUER` dan `OIDC_SUBJECT` untuk mengikat identitas OIDC admin.
+- Login OIDC hanya diterima bila issuer sama dengan konfigurasi tersimpan dan email identitas OIDC sama dengan email user admin di database.
 
 Tinjau `db/migrations/001_auth_settings.sql`, lalu jalankan `npm run db:migrate` dengan `APPLY_AUTH_MIGRATIONS=true` hanya pada database yang memang dituju. Jangan jalankan migration ke Neon production tanpa meninjau file dan target database.
 

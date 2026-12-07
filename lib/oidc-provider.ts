@@ -58,7 +58,7 @@ export const getOidcSettings = async (requestOrigin: string): Promise<OidcSettin
     [providerId],
   )
   const row = result.rows[0]
-  if (!row) return { ok: true, settings: { configured: false, issuer: process.env.OIDC_ISSUER ?? '' } }
+  if (!row) return { ok: true, settings: { configured: false, issuer: '' } }
   const config = parseStoredConfig(row.oidcConfig)
   if (!config) return { ok: false, error: 'Stored OIDC configuration is invalid' }
   return {
@@ -78,9 +78,6 @@ export const saveOidcSettings = async (input: SaveOidcInput, request: Request): 
   const clientSecret = input.clientSecret?.trim()
   if (!issuer || !clientId || !clientSecret || issuer.length > 2048 || clientId.length > 512 || clientSecret.length > 4096) {
     return { ok: false, error: 'Issuer, client ID and client secret are required' }
-  }
-  if (!process.env.OIDC_ISSUER || !process.env.OIDC_SUBJECT || issuer !== process.env.OIDC_ISSUER) {
-    return { ok: false, error: 'Issuer and subject must be bootstrapped before configuring OIDC provider' }
   }
   let parsedIssuer: URL
   try {

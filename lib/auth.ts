@@ -2,6 +2,7 @@ import { betterAuth } from 'better-auth'
 import { sso } from '@better-auth/sso'
 import { Pool } from 'pg'
 import { attachDatabasePool } from '@vercel/functions'
+import { matchesAdminIdentity } from './oidc.ts'
 
 const databaseUrl = process.env.DATABASE_URL
 const authSecret = process.env.BETTER_AUTH_SECRET
@@ -38,18 +39,30 @@ export const auth = betterAuth({
     sso({
       disableImplicitSignUp: true,
       providersLimit: 1,
-      resolveUser: async (input) => {
-        const userId = process.env.ADMIN_USER_ID
+      resolveUser: async (input, { database }) => {
+        const [stored] = await database.findMany<{ issuer: string }>({
+          model: 'ssoProvider',
+          where: [{ field: 'providerId', value: 'oidc-provider' }],
+          limit: 1,
+          select: ['issuer'],
+        })
+        const [adminUser] = await database.findMany<{ id: string; email: string }>({
+          model: 'user',
+          limit: 1,
+          select: ['id', 'email'],
+        })
         if (
           input.protocol !== 'oidc' ||
           input.providerId !== 'oidc-provider' ||
-          !userId ||
-          input.accountKey.issuer !== process.env.OIDC_ISSUER ||
-          input.accountKey.accountId !== process.env.OIDC_SUBJECT
+          !stored?.issuer || !adminUser ||
+          !matchesAdminIdentity(
+            { issuer: input.accountKey.issuer, email: input.providerUser.email },
+            { issuer: stored.issuer, email: adminUser.email },
+          )
         ) {
           return { action: 'reject', code: 'ADMIN_IDENTITY_MISMATCH' }
         }
-        return { action: 'link', userId, profile: 'preserve' }
+        return { action: 'link', userId: adminUser.id, profile: 'preserve' }
       },
       guardProviderMutation: async (input) => {
         if (input.action === 'delete' || input.isAuthenticationBoundaryChange) {

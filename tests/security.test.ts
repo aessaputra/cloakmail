@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { seedAdmin } from '../lib/admin-seed.ts'
 import { decryptSetting, encryptSetting } from '../lib/crypto.ts'
 import { loginRoute } from '../lib/login-route.ts'
-import { isPublicHostname, isValidOidcConfig } from '../lib/oidc.ts'
+import { isPublicHostname, isValidOidcConfig, matchesAdminIdentity } from '../lib/oidc.ts'
 import { isOidcStatusResponse } from '../src/api.ts'
 import { requireSameOrigin } from '../lib/origin.ts'
 import { buildSchemaSql, quoteIdentifier } from '../lib/schema.ts'
@@ -116,6 +116,14 @@ test('admin seed never logs the email address', async () => {
     password: 'long-enough-password',
   })
   assert.deepEqual(logs, ['Created admin (admin-id)'])
+})
+
+test('admin OIDC identity requires stored issuer and matching admin email', () => {
+  const expected = { issuer: 'https://id.example.com', email: 'admin@example.com' }
+  assert.equal(matchesAdminIdentity({ issuer: 'https://id.example.com', email: ' Admin@Example.com ' }, expected), true)
+  assert.equal(matchesAdminIdentity({ issuer: 'https://evil.example', email: 'admin@example.com' }, expected), false)
+  assert.equal(matchesAdminIdentity({ issuer: 'https://id.example.com', email: 'other@example.com' }, expected), false)
+  assert.equal(matchesAdminIdentity({ issuer: 'https://id.example.com' }, expected), false)
 })
 
 test('OIDC config accepts a non-empty string clientId', () => {
